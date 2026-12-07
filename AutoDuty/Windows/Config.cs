@@ -10,7 +10,10 @@ using ECommons.DalamudServices;
 using ECommons.ImGuiMethods;
 
 namespace AutoDuty.Windows;
-
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
 using Configurations;
 using Dalamud.Game.ClientState.Objects.Types;
 using Data;
@@ -18,6 +21,7 @@ using ECommons.ExcelServices;
 using ECommons.GameFunctions;
 using ECommons.IPC.Subscribers.RotationSolverReborn;
 using ECommons.UIHelpers.AtkReaderImplementations;
+using External;
 using FFXIVClientStructs.FFXIV.Client.Game.Event;
 using FFXIVClientStructs.FFXIV.Client.Game.InstanceContent;
 using FFXIVClientStructs.FFXIV.Client.LayoutEngine;
@@ -26,21 +30,19 @@ using FFXIVClientStructs.FFXIV.Common.Component.BGCollision;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using FFXIVClientStructs.Interop;
 using FFXIVClientStructs.STD;
+using Logging;
 using Lumina.Excel.Sheets;
 using Multibox;
 using NightmareUI.Censoring;
 using Properties;
-using System;
-using System.Collections.Generic;
-using System.Globalization;
-using System.Linq;
 using Achievement = Lumina.Excel.Sheets.Achievement;
 using Vector2 = FFXIVClientStructs.FFXIV.Common.Math.Vector2;
 
 public static class ConfigTab
 {
+    private static  uint   xbmDevSlot;
     private static  string colliderInput = "";
-    internal static string followName = "";
+    internal static string followName    = "";
 
     private static ConfigurationProfileV2     Configuration => AutoDuty.Configuration; 
     public static Dictionary<uint, Item>     Items         { get; set; } = Svc.Data.GetExcelSheet<Item>()?.Where(x => !x.Name.ToString().IsNullOrEmpty()).ToDictionary(x => x.RowId, x => x) ?? [];
@@ -361,7 +363,7 @@ public static class ConfigTab
                     ConfigurationProfileV2.Save();
 
                 if (ImGui.Button("Print Mod List##DevPrintModList")) 
-                    Svc.Log.Info(string.Join("\n", PluginInterface.InstalledPlugins.Where(pl => pl.IsLoaded).GroupBy(pl => pl.Manifest.InstalledFromUrl).OrderByDescending(g => g.Count()).Select(g => g.Key+"\n\t"+string.Join("\n\t", g.Select(pl => pl.Name)))));
+                    ADLogging.Info(string.Join("\n", PluginInterface.InstalledPlugins.Where(pl => pl.IsLoaded).GroupBy(pl => pl.Manifest.InstalledFromUrl).OrderByDescending(g => g.Count()).Select(g => g.Key+"\n\t"+string.Join("\n\t", g.Select(pl => pl.Name)))));
 
                 if (ImGui.Button("Rotation On##DevRotationOn")) 
                     Plugin.SetRotationPluginSettings(true, ignoreConfig: true, ignoreTimer: true);
@@ -385,7 +387,7 @@ public static class ConfigTab
                 {
                     IEnumerable<IGameObject> treasures = ObjectHelper.GetObjectsByObjectKind(Dalamud.Game.ClientState.Objects.Enums.ObjectKind.Treasure)?.
                                                                       Where(x => ObjectHelper.BelowDistanceToPoint(x.Position, Player.Position, 50, 10)) ?? [];
-                    Svc.Log.Debug(treasures.Count() + "\n" + string.Join("\n", treasures.Select(igo => igo.Position.ToString())));
+                    ADLogging.Debug(treasures.Count() + "\n" + string.Join("\n", treasures.Select(igo => igo.Position.ToString())));
                 }
 
                 unsafe
@@ -441,6 +443,14 @@ public static class ConfigTab
                 if (ImGui.CollapsingHeader("XBM"))
                 {
                     ImGui.Indent();
+
+                    ImGui.InputUInt("slot", ref xbmDevSlot);
+                    ImGui.SameLine();
+                    if(ImGui.Button("Sell Item"))
+                        InstanceContentCrucible.SellItem(xbmDevSlot);
+                    ImGui.SameLine();
+                    if (ImGui.Button("Sell Gear"))
+                        InstanceContentCrucible.SellGear(xbmDevSlot);
 
                     if (ImGui.CollapsingHeader("XBMMainHUD"))
                         unsafe
@@ -520,6 +530,34 @@ public static class ConfigTab
                                 ImGui.Unindent();
 
                                 ImGui.Text("Feed Item: " + x.FeedItem.ItemId);
+                            }
+                        }
+
+                    if (ImGui.CollapsingHeader("XBMMonsterNotebook"))
+                        unsafe
+                        {
+                            if (GenericHelpers.TryGetAddonByName("XBMMonsterNotebook", out AtkUnitBase* addon))
+                            {
+                                if (addon->AtkValuesCount > 200)
+                                {
+                                    ReaderXBMMonsterNotebook x = new(addon);
+                                    ImGui.Text($"Page: {x.CurrentPage}/{x.PageCount}");
+                                    ImGui.Text($"Number: {x.CurrentNumber} selected {x.SelectedNumber}");
+                                    ImGui.Text($"Filtered: {x.Filtered}\tSelected: {x.Selected}");
+                                    ImGui.Text($"Name: {x.CurrentName} ({x.CurrentClassification})");
+                                    ImGui.Text($"Rank: {x.CurrentRank} Capped: {x.CurrentRankCapped} Real: {x.CurrentRankUncapped}");
+                                    ImGui.Text($"XP: {x.CurrentXP} | HP: {x.CurrentHP}/{x.CurrentMaxHP}");
+                                    ImGui.Text($"Strength: {x.CurrentStrength}\tPhyRes: {x.CurrentPhysResistance}\tCon: {x.CurrentConstitution}");
+                                    ImGui.Text($"Intelligence: {x.CurrentIntelligence}\tMagRes: {x.CurrentMagicResistance}");
+
+                                    ImGui.Text("Entries:");
+                                    ImGui.Indent();
+
+                                    foreach (ReaderXBMMonsterNotebook.MonsterEntry entry in x.CurrentPageEntries)
+                                        ImGui.Text($"Mob: {entry.Number} | {entry.Caught}");
+
+                                    ImGui.Unindent();
+                                }
                             }
                         }
 

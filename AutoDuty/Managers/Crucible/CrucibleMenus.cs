@@ -2,6 +2,7 @@ using AutoDuty.Configurations;
 using Dalamud.Game.ClientState.Conditions;
 using ECommons.DalamudServices;
 using FFXIVClientStructs.FFXIV.Component.GUI;
+using AutoDuty.Logging;
 
 namespace AutoDuty.Managers
 {
@@ -172,7 +173,7 @@ namespace AutoDuty.Managers
             {
                 ReaderXBMResult xbmResult = new(result);
 
-                Svc.Log.Info($"Crucible Results: Total Score: {xbmResult.TotalScore}, Rank: {xbmResult.Rank}" +
+                ADLogging.Info($"Crucible Results: Total Score: {xbmResult.TotalScore}, Rank: {xbmResult.Rank}" +
                              "\nBeasts:\n\t" + 
                              string.Join("\n\t", xbmResult.BeastEntries.Select(entry => $"{CrucibleTeam.FamiliarSheetDatas[entry.Number].Name} ({entry.Number}) - Rank: {entry.PrevRank} -> {entry.NewRank}, XP: {entry.PrevXP} -> {entry.NewXP}")) +
                              $"\nScores: Performance: {xbmResult.Performance} | MovesMade: {xbmResult.MovesMadeScore} | Enemy: {xbmResult.EnemyScore} | Elite: {xbmResult.EliteScore} | Boss: {xbmResult.BossScore} | HP: {xbmResult.RemainingHP} -> {xbmResult.RemainingHPScore}\n"+
@@ -230,7 +231,7 @@ namespace AutoDuty.Managers
                     if (pickedEntry.Number != alive[i].Number)
                     {
                         Screens.PetParty.Pick(party, pickedEntry.index);
-                        Svc.Log.Debug($"Crucible: Unpicking familiar ({pickedEntry.Name})");
+                        ADLogging.Debug($"Crucible: Unpicking familiar ({pickedEntry.Name})");
                         this.fightNext = now + PickInterval;
                         return true;
                     }
@@ -245,14 +246,14 @@ namespace AutoDuty.Managers
 
                 Screens.PetParty.Pick(party, entry.index);
                 this.fightNext = now + PickInterval;
-                Svc.Log.Debug($"Crucible: Picking familiar ({entry.Name})");
+                ADLogging.Debug($"Crucible: Picking familiar ({entry.Name})");
                 return true;
             }
 
             Screens.StageDetail.Confirm(layout);
             this.fightNext   = now + CommenceRetry;
             this.confirmFrom = now;
-            Svc.Log.Debug("Crucible: Commencing the battle");
+            ADLogging.Debug("Crucible: Commencing the battle");
             this.Status = "Commencing the battle";
             return true;
         }
@@ -303,7 +304,7 @@ namespace AutoDuty.Managers
 
             ReaderXBMContentsTreasure.TreasureChoice best = choices.OrderBy(x => CrucibleItemData.TreasureRank(x.Item)).ThenBy(x => x.treasureIndex).First();
 
-            Svc.Log.Info($"[Crucible] Treasure: taking {Describe(best)} from {string.Join(" / ", choices.Select(Describe))}");
+            ADLogging.Info($"[Crucible] Treasure: taking {Describe(best)} from {string.Join(" / ", choices.Select(Describe))}");
 
             Screens.Treasure.Take(treasure, (uint)best.treasureIndex);
 
@@ -339,7 +340,7 @@ namespace AutoDuty.Managers
                 this.restStep = 0;
 
                 string names = string.Join(", ", this.restPicks.Select(i => $"{rows[i].Name} {rows[i].HP}/{rows[i].MaxHP}"));
-                Svc.Log.Info($"[Crucible] Campsite: resting with {(names.Length > 0 ? names : "no familiars (90% self heal)")}");
+                ADLogging.Info($"[Crucible] Campsite: resting with {(names.Length > 0 ? names : "no familiars (90% self heal)")}");
             }
 
             if (this.restStep < this.restPicks.Count)
@@ -395,7 +396,6 @@ namespace AutoDuty.Managers
                 return;
             }
 
-
             if (this.FeedPending(now))
             {
                 if (now - this.confirmFrom <= ConfirmWindow && CrucibleUi.TryReady(CrucibleUi.YesNo, out AtkUnitBase* feedYes))
@@ -432,17 +432,46 @@ namespace AutoDuty.Managers
             if (CrucibleUi.IsOpen(CrucibleUi.YesNo) || CrucibleUi.IsOpen(CrucibleUi.TeamWindow))
                 return;
 
-            int coins = CrucibleUi.ShopCoins(shop);
 
-            List<ReaderXBMContentsItemShop.StockEntry> affordable = CrucibleUi.ShopStock(shop).Where(x => !x.Bought && x.Price <= coins && !this.shopTried.Contains(x.Item)).ToList();
+            ReaderXBMContentsItemShop readerShop = new(shop);
 
-            if (this.ChooseBuy(affordable, CrucibleUi.ShopHeldItems(shop), CrucibleUi.ShopOwnedGear(shop)) is not { } buy)
+            foreach (ConfigurationProfileV2.MetaConfig.CrucibleShopList.Entry entry in CrucibleItemData.ShopOrder)
+                if (entry.Blocked)
+                {
+                    for (int i = 0; i < readerShop.ItemEntries.Count; i++)
+                    {
+                        ReaderXBMContentsItemShop.ItemEntry itemEntry = readerShop.ItemEntries[i];
+                        if (itemEntry.Id == entry.ID)
+                        {
+                            InstanceContentCrucible.SellItem((uint) i);
+                            this.shopNext = now + ShopStep;
+                            return;
+                        }
+                    }
+
+                    for (int i = 0; i < readerShop.OwnedEntries.Count; i++)
+                    {
+                        ReaderXBMContentsItemShop.GearEntry gearEntry = readerShop.OwnedEntries[i];
+                        if (gearEntry.Id == entry.ID)
+                        {
+                            InstanceContentCrucible.SellGear((uint)i);
+                            this.shopNext = now + ShopStep;
+                            return;
+                        }
+                    }
+                }
+
+            int coins = readerShop.Coins;
+
+            List<ReaderXBMContentsItemShop.StockEntry> affordable = [.. readerShop.StockEntries.Where(x => !x.Bought && x.Price <= coins && !this.shopTried.Contains(x.Item))];
+
+            if (this.ChooseBuy(affordable, [.. readerShop.ItemEntriesValid.Select(ie => ie.Id)], [.. readerShop.OwnedEntriesOwned.Select(ge => ge.Id)]) is not { } buy)
             {
                 if (!this.closedThisVisit)
                 {
                     this.closedThisVisit = true;
                     this.Status          = $"Shop done, {coins} coins left";
-                    Svc.Log.Info($"[Crucible] Shop: done with {coins} coins left");
+                    ADLogging.Info($"[Crucible] Shop: done with {coins} coins left");
 
                     if (Screens.ItemShop.Close(shop))
                         this.confirmFrom = now;
@@ -452,7 +481,7 @@ namespace AutoDuty.Managers
             }
 
             this.Status = $"Buying {CrucibleItemData.NameOf(buy.Item)} for {buy.Price}";
-            Svc.Log.Info($"[Crucible] Shop: buying {CrucibleItemData.NameOf(buy.Item)} for {buy.Price} of {coins} coins");
+            ADLogging.Info($"[Crucible] Shop: buying {CrucibleItemData.NameOf(buy.Item)} for {buy.Price} of {coins} coins");
 
             this.shopTried.Add(buy.Item);
             Screens.ItemShop.Buy(shop, buy.purchaseIndex);
@@ -516,7 +545,7 @@ namespace AutoDuty.Managers
 
             if (this.feedTry >= this.feedOrder.Count)
             {
-                Svc.Log.Info("[Crucible] Shop: no familiar would take the feed");
+                ADLogging.Info("[Crucible] Shop: no familiar would take the feed");
                 Screens.PetParty.Return(party);
                 this.feedFrom = DateTime.MinValue;
                 return;
@@ -565,10 +594,13 @@ namespace AutoDuty.Managers
                 if (Pick(PickFromItems(InArena ? CrucibleItemData.FightHealingItems : CrucibleItemData.BoardHealingItems)))
                     return;
 
+            List<ConfigurationProfileV2.MetaConfig.CrucibleShopList.Entry> shopOrder = CrucibleItemData.ShopOrder;
+
             foreach (uint[] statusItem in CrucibleItemData.StatusItems)
-                if (!PlayerHelper.HasStatus(statusItem[1]) && (statusItem[0] is not (100 or 101) || fighting))
-                    if (Pick(items.FirstOrDefault(x => x.Id == statusItem[0])))
-                        return;
+                if (!(shopOrder.FirstOrDefault(x => x.ID == statusItem[0])?.Blocked ?? false))
+                    if (!PlayerHelper.HasStatus(statusItem[1]) && (statusItem[0] is not (100 or 101) || fighting))
+                        if (Pick(items.FirstOrDefault(x => x.Id == statusItem[0])))
+                            return;
 
             if (!InArena)
                 return;
@@ -596,12 +628,13 @@ namespace AutoDuty.Managers
 
             ReaderXBMContentsItemShop.ItemEntry? PickFromItems(IEnumerable<uint> ids)
             {
+                List<ConfigurationProfileV2.MetaConfig.CrucibleShopList.Entry> shopOrder = CrucibleItemData.ShopOrder;
+
                 foreach (uint id in ids)
-                {
-                    foreach (ReaderXBMContentsItemShop.ItemEntry entry in items)
-                        if (entry.Id == id && entry.Available)
-                            return entry;
-                }
+                    if(!(shopOrder.FirstOrDefault(x => x.ID == id)?.Blocked ?? false))
+                        foreach (ReaderXBMContentsItemShop.ItemEntry entry in items)
+                            if (entry.Id == id && entry.Available)
+                                return entry;
                 return null;
             }
 
@@ -621,7 +654,7 @@ namespace AutoDuty.Managers
                 this.itemLastUse = now;
 
                 this.Status       = $"Using {pick.Name} at {hp:P0}";
-                Svc.Log.Info($"[Crucible] Items: using {pick.Name} (slot {slot}) at {hp:P0} {(InArena ? "in a fight" : "on the board")}");
+                ADLogging.Info($"[Crucible] Items: using {pick.Name} (slot {slot}) at {hp:P0} {(InArena ? "in a fight" : "on the board")}");
 
                 return true;
             }

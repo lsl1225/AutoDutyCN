@@ -6,6 +6,7 @@ using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using FFXIVClientStructs.FFXIV.Component.GUI;
+using AutoDuty.Logging;
 
 namespace AutoDuty.Helpers
 {
@@ -16,6 +17,7 @@ namespace AutoDuty.Helpers
     using Lumina.Excel.Sheets;
     using System;
     using System.Collections.Generic;
+    using ECommons.UIHelpers.AtkReaderImplementations;
 
     public class DesynthHelper : ActiveHelperBase<DesynthHelper, DesynthLoopActionConfig>
     {
@@ -25,7 +27,7 @@ namespace AutoDuty.Helpers
         public override string[]? Commands { get; init; } = ["desynth"];
         public override string? CommandDescription { get; init; } = "Desynth's items in your inventory";
 
-        protected override string[] AddonsToClose { get; } = ["Desynth", "SalvageResult", "SalvageDialog", "SalvageItemSelector"];
+        protected override string[] AddonsToClose { get; } = ["Desynth", "SalvageResult", "SalvageDialog", "SalvageItemSelector", "SalvageAutoDialog"];
 
         internal override void Start()
         {
@@ -73,7 +75,7 @@ namespace AutoDuty.Helpers
             }
             catch (Exception ex)
             {
-                Svc.Log.Warning($"[AutoDesynth] Gearsetter IPC call failed while collecting upgrade protection, falling back to gearset-only protection for this run: {ex.Message}");
+                ADLogging.Warning($"[AutoDesynth] Gearsetter IPC call failed while collecting upgrade protection, falling back to gearset-only protection for this run: {ex.Message}");
                 protectedSlots.Clear();
             }
 
@@ -106,6 +108,16 @@ namespace AutoDuty.Helpers
             if (PlayerHelper.IsOccupied)
                 return;
 
+            if (GenericHelpers.TryGetAddonByName("SalvageAutoDialog", out AtkUnitBase* addonAutoDialog) && GenericHelpers.IsAddonReady(addonAutoDialog))
+            {
+                ReaderSalvageAutoDialog reader = new(addonAutoDialog);
+                if (reader.Salvaging)
+                    return;
+
+                addonAutoDialog->Close(true);
+                return;
+            }
+
             if (GenericHelpers.TryGetAddonByName("SalvageResult", out AtkUnitBase* addonSalvageResult) && GenericHelpers.IsAddonReady(addonSalvageResult))
             {
                 this.DebugLog("Closing SalvageResult");
@@ -115,6 +127,7 @@ namespace AutoDuty.Helpers
             else if (GenericHelpers.TryGetAddonByName("SalvageDialog", out AtkUnitBase* addonSalvageDialog) && GenericHelpers.IsAddonReady(addonSalvageDialog))
             {
                 this.DebugLog("Confirming SalvageDialog");
+                AddonHelper.FireCallBack(addonSalvageDialog, true, 13, true);
                 AddonHelper.FireCallBack(addonSalvageDialog, true, 15, this.ActionConfig.NQOnly);
                 AddonHelper.FireCallBack(addonSalvageDialog, true, 0,  false);
                 return;

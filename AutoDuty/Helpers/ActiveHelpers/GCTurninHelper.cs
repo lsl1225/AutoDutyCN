@@ -4,6 +4,7 @@ using Dalamud.Plugin.Services;
 using ECommons.DalamudServices;
 using ECommons.Throttlers;
 using System.Numerics;
+using AutoDuty.Logging;
 
 namespace AutoDuty.Helpers
 {
@@ -25,9 +26,9 @@ namespace AutoDuty.Helpers
         internal override void Start()
         {
             if (!AutoRetainer_IPCSubscriber.IsEnabled)
-                Svc.Log.Info("GC Turnin Requires AutoRetainer plugin. Get @ https://love.puni.sh/ment.json");
+                ADLogging.Info("GC Turnin Requires AutoRetainer plugin. Get @ https://love.puni.sh/ment.json");
             else if (PlayerHelper.GetGrandCompanyRank() <= 5)
-                Svc.Log.Info("GC Turnin requires GC Rank 6 or Higher");
+                ADLogging.Info("GC Turnin requires GC Rank 6 or Higher");
             else
                 base.Start();
         }
@@ -113,7 +114,7 @@ namespace AutoDuty.Helpers
             if (GotoHelper.State != ActionState.Running && Svc.ClientState.TerritoryType != PlayerHelper.GetGrandCompanyTerritoryType(PlayerHelper.GetGrandCompany()))
             {
                 this.DebugLog("Moving to GC Supply");
-                if (this.ActionConfig.UseTicket && InventoryHelper.ItemCount(AetheryteTicketId) > 0)
+                if (this.ActionConfig.UseTicket && Svc.ClientState.TerritoryType != GotoBarracksHelper.BarracksTerritoryType(PlayerHelper.GetGrandCompany()) && InventoryHelper.ItemCount(AetheryteTicketId) > 0)
                 {
                     if (!PlayerHelper.IsCasting)
                         InventoryHelper.UseItem(AetheryteTicketId);

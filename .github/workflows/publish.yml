@@ -22,8 +22,9 @@ jobs:
 
       - name: Download Dalamud Latest
         run: |
-          wget https://ottercorp.github.io/dalamud-distrib/latest.7z -O ${{ env.DALAMUD_HOME }}.zip
-          unzip ${{ env.DALAMUD_HOME }}.zip -d ${{ env.DALAMUD_HOME }}
+          wget https://raw.githubusercontent.com/ottercorp/dalamud-distrib/HEAD/latest.7z -O "$DALAMUD_HOME.7z"
+          7z x "$DALAMUD_HOME.7z" -o"$DALAMUD_HOME" -y
+          test -s "$DALAMUD_HOME/Dalamud.dll"
 
       - name: Restore Project
         run: dotnet restore

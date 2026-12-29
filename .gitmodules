@@ -1,6 +1,6 @@
 [submodule "ECommons"]
 	path = ECommons
-	url = git@github.com:moewcorp/ECommons.git
+	url = git@github.com:lsl1225/ECommonsCN.git
 [submodule "ECommons.IPC"]
 	path = ECommons.IPC
 	url = https://github.com/NightmareXIV/ECommons.IPC
